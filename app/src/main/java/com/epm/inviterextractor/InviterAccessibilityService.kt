@@ -23,8 +23,10 @@ class InviterAccessibilityService : AccessibilityService() {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var loopActive = false
     private var screenshotBusy = false
-    private var lastFingerprint = ""
-    private var samePageCount = 0
+    private var lastTreeFingerprint = ""
+    private var lastOcrFingerprint = ""
+    private var treeSamePages = 0
+    private var ocrSamePages = 0
     private var noScrollCount = 0
     private var lastScrollAt = 0L
     private val unreadableSeen = HashSet<String>()
@@ -103,7 +105,7 @@ class InviterAccessibilityService : AccessibilityService() {
             if (candidate != null) found.add(cleanName(candidate)) else addUnreadable(texts.getOrNull(i - 1).orEmpty() + "|INVITER|" + texts.getOrNull(i + 1).orEmpty())
         }
         saveNames(found, "ACCESSIBILITY")
-        updateFingerprint(texts.joinToString("|"))
+        updateFingerprint(texts.joinToString("|"), false)
     }
 
     private fun collectTexts(node: AccessibilityNodeInfo, out: MutableList<String>) {
@@ -148,7 +150,7 @@ class InviterAccessibilityService : AccessibilityService() {
                                 if (candidate != null) found.add(cleanName(candidate)) else addUnreadable(lines.getOrNull(i - 1).orEmpty() + "|INVITER|" + lines.getOrNull(i + 1).orEmpty())
                             }
                             saveNames(found, "OCR")
-                            updateFingerprint(lines.joinToString("|"))
+                            updateFingerprint(lines.joinToString("|"), true)
                             bitmap.recycle()
                             buffer.close()
                             screenshotBusy = false
@@ -215,11 +217,22 @@ class InviterAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun updateFingerprint(value: String) {
+    private fun updateFingerprint(value: String, fromOcr: Boolean) {
         if (value.isBlank()) return
-        if (value == lastFingerprint) samePageCount++ else samePageCount = 0
-        lastFingerprint = value
-        if (samePageCount >= 6) {
+        val previous = if (fromOcr) lastOcrFingerprint else lastTreeFingerprint
+        if (value == previous) {
+            if (fromOcr) ocrSamePages++ else treeSamePages++
+        } else {
+            if (fromOcr) {
+                lastOcrFingerprint = value
+                ocrSamePages = 0
+            } else {
+                lastTreeFingerprint = value
+                treeSamePages = 0
+            }
+            noScrollCount = 0
+        }
+        if (maxOf(treeSamePages, ocrSamePages) >= 6) {
             prefs().edit().putBoolean(KEY_RUNNING, false)
                 .putString(KEY_STATUS, "Menm paj la repete. Analiz la kanpe pou sekirite.").apply()
             pauseLoop()
