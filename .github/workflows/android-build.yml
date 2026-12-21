@@ -23,13 +23,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Build APK
         run: gradle --no-daemon clean assembleDebug
-      - name: Verify APK
+      - name: Verify APK package, alignment and signature
         run: |
+          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | head -n 5
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
+          echo "=== APK identity ==="
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | head -n 8
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.epm.inviterextractor.v2'"
+          echo "=== ZIP alignment ==="
+          $ANDROID_HOME/build-tools/35.0.0/zipalign -c -v 4 "$APK"
+          echo "=== Signing certificate ==="
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
+          echo "=== APK archive integrity ==="
           unzip -t "$APK" | tail -n 2
+          echo "=== APK size and SHA-256 ==="
+          ls -lh "$APK"
           sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
