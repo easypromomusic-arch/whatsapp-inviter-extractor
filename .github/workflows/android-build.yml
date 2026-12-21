@@ -3,47 +3,93 @@ name: Build WhatsApp Inviter Extractor V2
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "fix/**"]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: 1 Build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-      - name: Build APK
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
-      - name: Verify APK package, alignment and signature
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-unverified
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  integrity:
+    name: 2 APK integrity
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unverified
+      - name: Verify APK metadata, ABI, alignment and signature
+        run: bash .github/scripts/verify-apk.sh app-debug.apk
+
+  emulator:
+    name: 3 Emulator install and launch (API 33)
+    needs: integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unverified
+      - name: Enable KVM
         run: |
-          set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          echo "=== APK identity ==="
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | head -n 8
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "package: name='com.epm.inviterextractor.v2'"
-          echo "=== ZIP alignment ==="
-          $ANDROID_HOME/build-tools/35.0.0/zipalign -c -v 4 "$APK"
-          echo "=== Signing certificate ==="
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK"
-          echo "=== APK archive integrity ==="
-          unzip -t "$APK" | tail -n 2
-          echo "=== APK size and SHA-256 ==="
-          ls -lh "$APK"
-          sha256sum "$APK"
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          script: bash .github/scripts/emulator-test.sh app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-diagnostics
+          path: |
+            logcat.txt
+            launch.png
+            start.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish:
+    name: 4 Publish verified APK
+    needs: emulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unverified
+      - name: Rename and checksum verified APK
+        run: |
+          mv app-debug.apk WhatsApp-Inviter-Extractor-V2-debug-verified.apk
+          sha256sum WhatsApp-Inviter-Extractor-V2-debug-verified.apk | tee SHA256.txt
+      - uses: actions/upload-artifact@v4
         with:
           name: WhatsApp-Inviter-Extractor-V2-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            WhatsApp-Inviter-Extractor-V2-debug-verified.apk
+            SHA256.txt
           if-no-files-found: error
           retention-days: 30
