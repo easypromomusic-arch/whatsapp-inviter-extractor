@@ -1,410 +1,216 @@
-
 package com.epm.inviterextractor
 
-import android.app.Activity
-import android.graphics.Typeface
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
+    private lateinit var status: TextView
+    private lateinit var results: TextView
+    private lateinit var count: TextView
+    private val prefs by lazy { getSharedPreferences(InviterAccessibilityService.PREFS, MODE_PRIVATE) }
 
-    private lateinit var resultView: TextView
-    private lateinit var statusView: TextView
-    private lateinit var countView: TextView
-    private lateinit var progress: ProgressBar
-
-    private val extracted = linkedMapOf<String, String>()
-    private val unreadable = mutableListOf<String>()
-
-    private var processedImages = 0
-    private var pendingImages = 0
-    private var imageQueue: List<Uri> = emptyList()
-    private var nextImageIndex = 0
-
-    private val imagePicker =
-        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-
-            if (uris.isNullOrEmpty()) return@registerForActivityResult
-
-            extracted.clear()
-            unreadable.clear()
-
-            processedImages = 0
-            pendingImages = uris.size
-            imageQueue = uris
-            nextImageIndex = 0
-
-            countView.text = "Non inik: 0"
-            resultView.text = ""
-            statusView.text = "Analiz ap kòmanse..."
-            progress.visibility = ProgressBar.VISIBLE
-
-            processNextImage()
-        }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runOcr(uri)
+    }
+    private val exportPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) writeExport(uri, false)
+    }
+    private val csvPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) writeExport(uri, true)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        buildScreen()
+        refresh()
+    }
 
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun buildScreen() {
+        val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 32, 28, 24)
-            layoutParams = ViewGroup.LayoutParams(-1, -1)
+            setPadding(24, 28, 24, 28)
+            setBackgroundColor(0xFFF5F6FA.toInt())
         }
+        scroll.addView(root)
+        setContentView(scroll)
 
-        val title = TextView(this).apply {
-            text = "WhatsApp INVITER Extractor"
+        root.addView(TextView(this).apply {
+            text = "WhatsApp Inviter Extractor V2"
             textSize = 23f
-            setTypeface(null, Typeface.BOLD)
-        }
-
-        root.addView(title)
-
-        val subtitle = TextView(this).apply {
-            text = "Chwazi screenshot WhatsApp yo. Aplikasyon an ap chèche non ki asosye ak INVITER."
-            textSize = 14f
-            setPadding(0, 12, 0, 18)
-        }
-
-        root.addView(subtitle)
-
-        val chooseButton = Button(this).apply {
-            text = "CHWAZI SCREENSHOT YO"
-            setOnClickListener {
-                imagePicker.launch(arrayOf("image/*"))
-            }
-        }
-
-        root.addView(chooseButton, matchWrap())
-
-        statusView = TextView(this).apply {
-            text = "Pare pou analize."
-            textSize = 14f
-            setPadding(0, 14, 0, 4)
-        }
-
-        root.addView(statusView)
-
-        progress = ProgressBar(this).apply {
-            visibility = ProgressBar.GONE
-        }
-
-        root.addView(progress)
-
-        countView = TextView(this).apply {
-            text = "Non inik: 0"
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 12, 0, 8)
-        }
-
-        root.addView(countView)
-
-        val scroll = ScrollView(this)
-
-        resultView = TextView(this).apply {
-            textSize = 15f
-            setTextIsSelectable(true)
-            setPadding(12, 12, 12, 12)
-            text = "Rezilta yo ap parèt isit la."
-        }
-
-        scroll.addView(resultView)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            setTextColor(0xFF172033.toInt())
             gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 18)
+        })
+        root.addView(label("Ekstrè non ki gen etikèt INVITER. Rezilta yo rete sou telefòn ou."))
+        root.addView(label("Live Extraction mande pèmisyon Accessibility. Aktive sèvis la sèlman lè ou vle analize lis WhatsApp la."))
+        status = label("Estati: Pare")
+        root.addView(status)
+        count = label("Total non inik: 0")
+        root.addView(count)
+
+        addButton(root, "1. Aktive sèvis Live Extraction") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-
-        val copyButton = Button(this).apply {
-            text = "KOPYE LIS LA"
-
-            setOnClickListener {
-                val text = buildOutput()
-
-                val clipboard =
-                    getSystemService(Activity.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-
-                clipboard.setPrimaryClip(
-                    android.content.ClipData.newPlainText("INVITER names", text)
-                )
-
-                statusView.text =
-                    "Lis la kopye. Ou ka kole li nan Excel oswa Google Sheets."
+        addButton(root, "Start Live Extraction") {
+            if (!isAccessibilityEnabled()) {
+                toast("Tanpri aktive sèvis la anvan.")
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else {
+                prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, true)
+                    .putInt(InviterAccessibilityService.KEY_END_ATTEMPTS, 0).apply()
+                toast("Live Extraction aktive. Ale sou lis INVITER la nan WhatsApp.")
+                refresh()
             }
         }
-
-        val clearButton = Button(this).apply {
-            text = "NETWAYE"
-
-            setOnClickListener {
-                extracted.clear()
-                unreadable.clear()
-                processedImages = 0
-                pendingImages = 0
-                imageQueue = emptyList()
-                nextImageIndex = 0
-
-                resultView.text = "Rezilta yo ap parèt isit la."
-                countView.text = "Non inik: 0"
-                statusView.text = "Pare pou analize."
-                progress.visibility = ProgressBar.GONE
-            }
+        addButton(root, "Pause") {
+            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false).apply()
+            refresh()
+        }
+        addButton(root, "Resume") {
+            if (isAccessibilityEnabled()) {
+                prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, true).apply()
+                refresh()
+            } else toast("Aktive sèvis Accessibility la dabò.")
+        }
+        addButton(root, "Stop") {
+            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false).apply()
+            refresh()
+        }
+        addButton(root, "Ekstrè apati foto / Screenshot") { imagePicker.launch("image/*") }
+        addButton(root, "Kopye tout non") { copyNames() }
+        addButton(root, "Ekspòte TXT") { exportPicker.launch("inviter_names.txt") }
+        addButton(root, "Ekspòte CSV") { csvPicker.launch("inviter_names.csv") }
+        addButton(root, "Efase rezilta yo") {
+            prefs.edit().remove(InviterAccessibilityService.KEY_NAMES).apply()
+            refresh()
         }
 
-        actions.addView(copyButton, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(clearButton, LinearLayout.LayoutParams(0, -2, 1f))
-
-        root.addView(actions)
-
-        setContentView(root)
+        results = TextView(this).apply {
+            textSize = 15f
+            setTextColor(0xFF172033.toInt())
+            setPadding(14, 18, 14, 18)
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            text = "Rezilta yo ap parèt la."
+        }
+        root.addView(results, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 16 })
+        root.addView(label("WhatsApp ka pa bay tout tèks yo atravè Accessibility. Si sa rive, sèvi ak Screenshot OCR."))
     }
 
-    private fun matchWrap() =
-        LinearLayout.LayoutParams(-1, -2)
-
-    private fun processNextImage() {
-
-        if (nextImageIndex >= imageQueue.size) return
-
-        val imageNumber = nextImageIndex + 1
-        val uri = imageQueue[nextImageIndex]
-
-        nextImageIndex++
-
-        analyzeImage(uri, imageNumber)
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        textSize = 15f
+        setTextColor(0xFF344054.toInt())
+        setPadding(4, 9, 4, 9)
     }
 
-    private fun analyzeImage(uri: Uri, imageNumber: Int) {
+    private fun addButton(parent: LinearLayout, text: String, action: () -> Unit) {
+        parent.addView(Button(this).apply {
+            this.text = text
+            isAllCaps = false
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5; bottomMargin = 5 })
+    }
 
+    private fun isAccessibilityEnabled(): Boolean {
+        val expected = packageName + "/" + InviterAccessibilityService::class.java.name
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        return enabled.split(':').any { it.equals(expected, true) }
+    }
+
+    private fun refresh() {
+        val names = getNames()
+        count.text = "Total non inik: " + names.size
+        results.text = if (names.isEmpty()) "Pa gen non ekstrè ankò." else names.joinToString("\n")
+        status.text = if (prefs.getBoolean(InviterAccessibilityService.KEY_RUNNING, false))
+            "Estati: Live Extraction aktif. Louvri lis INVITER la nan WhatsApp."
+        else "Estati: An poz / Pare"
+    }
+
+    private fun getNames(): List<String> =
+        prefs.getString(InviterAccessibilityService.KEY_NAMES, "").orEmpty()
+            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun copyNames() {
+        val text = getNames().joinToString("\n")
+        if (text.isBlank()) { toast("Pa gen non pou kopye."); return }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("INVITER names", text))
+        toast("Non yo kopye.")
+    }
+
+    private fun runOcr(uri: Uri) {
         try {
             val image = InputImage.fromFilePath(this, uri)
-
-            val recognizer =
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             recognizer.process(image)
-
                 .addOnSuccessListener { visionText ->
-
-                    processRecognizedText(visionText, imageNumber)
-
-                    processedImages++
-                    finishOneImage()
-
-                    recognizer.close()
+                    val lines = visionText.textBlocks.flatMap { block -> block.lines.map { it.text.trim() } }
+                    val found = LinkedHashSet<String>()
+                    for (i in lines.indices) {
+                        val line = lines[i]
+                        if (!line.contains("INVITER", true)) continue
+                        val same = line.replace(Regex("(?i)INVITER"), "").trim(' ', '-', ':', '|', '•')
+                        val candidate = when {
+                            same.length >= 2 -> same
+                            i > 0 -> lines[i - 1]
+                            i + 1 < lines.size -> lines[i + 1]
+                            else -> ""
+                        }
+                        if (candidate.length in 2..90 && candidate.any { it.isLetter() }) found.add(candidate)
+                    }
+                    mergeNames(found)
+                    refresh()
+                    toast("OCR fini. " + found.size + " non detekte.")
                 }
-
-                .addOnFailureListener { error ->
-
-                    unreadable.add(
-                        "Imaj $imageNumber: OCR pa t kapab li imaj la (${error.localizedMessage ?: "erè"})."
-                    )
-
-                    processedImages++
-                    finishOneImage()
-
-                    recognizer.close()
-                }
-
+                .addOnFailureListener { toast("OCR pa reyisi: " + it.localizedMessage) }
+                .addOnCompleteListener { recognizer.close() }
         } catch (e: Exception) {
-
-            unreadable.add(
-                "Imaj $imageNumber: fichye a pa t kapab louvri."
-            )
-
-            processedImages++
-            finishOneImage()
+            toast("Pa kapab li foto a: " + e.localizedMessage)
         }
     }
 
-    private data class OcrLine(
-        val text: String,
-        val box: android.graphics.Rect
-    )
+    private fun mergeNames(newNames: Collection<String>) {
+        val all = LinkedHashSet<String>()
+        getNames().forEach { all.add(it) }
+        newNames.map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotBlank() }.forEach { all.add(it) }
+        prefs.edit().putString(InviterAccessibilityService.KEY_NAMES, all.joinToString("\n")).apply()
+    }
 
-    private fun processRecognizedText(
-        visionText: Text,
-        imageNumber: Int
-    ) {
-
-        val lines = mutableListOf<OcrLine>()
-
-        for (block in visionText.textBlocks) {
-            for (line in block.lines) {
-
-                val box = line.boundingBox ?: continue
-
-                lines.add(
-                    OcrLine(line.text.trim(), box)
-                )
-            }
-        }
-
-        val ordered = lines.sortedWith(
-            compareBy<OcrLine> { it.box.centerY() }
-                .thenBy { it.box.left }
-        )
-
-        val inviterLines = ordered.filter {
-            Regex("\\bINVITER\\b", RegexOption.IGNORE_CASE)
-                .containsMatchIn(it.text)
-        }
-
-        if (inviterLines.isEmpty()) return
-
-        for (statusLine in inviterLines) {
-
-            val remainder = statusLine.text
-                .replace(
-                    Regex("\\bINVITER\\b", RegexOption.IGNORE_CASE),
-                    " "
-                )
-                .replace(
-                    Regex("[|•·,:;\\-]+"),
-                    " "
-                )
-                .replace(
-                    Regex("\\s+"),
-                    " "
-                )
-                .trim()
-
-            val candidate = if (remainder.isNotBlank()) {
-
-                remainder
-
-            } else {
-
-                val nearby = ordered
-
-                    .filter {
-                        it !== statusLine &&
-                            !Regex(
-                                "\\bINVITER\\b",
-                                RegexOption.IGNORE_CASE
-                            ).containsMatchIn(it.text)
-                    }
-
-                    .map {
-                        it to kotlin.math.abs(
-                            it.box.centerY() - statusLine.box.centerY()
-                        )
-                    }
-
-                    .filter { (line, dy) ->
-                        dy.toDouble() <= maxOf(
-                            35.0,
-                            statusLine.box.height() * 0.9
-                        ) && looksLikeName(line.text)
-                    }
-
-                    .minByOrNull { (_, dy) -> dy }
-
-                    ?.first
-                    ?.text
-
-                nearby.orEmpty()
-            }
-
-            if (candidate.isBlank() || !looksLikeName(candidate)) {
-
-                unreadable.add(
-                    "Imaj $imageNumber: yon etikèt INVITER parèt, men non an pa ase klè pou konfime."
-                )
-
-                continue
-            }
-
-            val cleaned = candidate.trim()
-                .replace(Regex("\\s+"), " ")
-
-            val key = cleaned.lowercase(Locale.ROOT)
-
-            if (!extracted.containsKey(key)) {
-                extracted[key] = cleaned
-            }
+    private fun writeExport(uri: Uri, csv: Boolean) {
+        try {
+            val names = getNames()
+            val content = if (csv) "Name\n" + names.joinToString("\n") {
+                "\"" + it.replace("\"", "\"\"") + "\""
+            } else names.joinToString("\n")
+            contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            toast("Ekspòtasyon fini.")
+        } catch (e: Exception) {
+            toast("Erè ekspòtasyon: " + e.localizedMessage)
         }
     }
 
-    private fun looksLikeName(value: String): Boolean {
-
-        val text = value.trim()
-
-        if (text.length < 2 || text.length > 90) return false
-
-        if (text.contains("http", ignoreCase = true)) return false
-
-        if (Regex("^[0-9+() .-]+$").matches(text)) return false
-
-        if (
-            Regex(
-                "^(INVITER|ONLINE|OFFLINE|SEARCH|CONTACTS?)$",
-                RegexOption.IGNORE_CASE
-            ).matches(text)
-        ) return false
-
-        return text.any { it.isLetter() }
-    }
-
-    private fun finishOneImage() {
-
-        pendingImages--
-
-        if (pendingImages > 0) {
-
-            statusView.text =
-                "Analiz fini pou $processedImages imaj. Rès: $pendingImages"
-
-            processNextImage()
-            return
-        }
-
-        progress.visibility = ProgressBar.GONE
-
-        countView.text = "Non inik: ${extracted.size}"
-
-        statusView.text =
-            "Analiz fini. Imaj trete: $processedImages"
-
-        resultView.text = buildOutput()
-    }
-
-    private fun buildOutput(): String {
-
-        val names = extracted.values.toList()
-
-        val unreadableText =
-            if (unreadable.isEmpty()) {
-                "UNREADABLE ENTRIES: NONE"
-            } else {
-                "UNREADABLE ENTRIES\n" +
-                    unreadable.joinToString("\n")
-            }
-
-        return buildString {
-
-            append("EXTRACTED NAMES\n\n")
-
-            append(names.joinToString("\n"))
-
-            append("\n\nTOTAL UNIQUE NAMES: ${names.size}\n\n")
-
-            append(unreadableText)
-        }
-    }
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 }

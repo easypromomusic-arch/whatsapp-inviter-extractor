@@ -1,48 +1,24 @@
-# WhatsApp INVITER Extractor - V1.0 MVP
+# WhatsApp Inviter Extractor V2
 
-Premye vèsyon sous-kòd Android la. Li pèmèt chwazi plizyè screenshot epi sèvi ak Google ML Kit OCR pou chèche liy ki gen etikèt `INVITER`, retire doublon, konsève lòd rezilta OCR yo, epi kopye rapò a.
+Android app for extracting names associated with the visible INVITER label in WhatsApp and WhatsApp Business.
 
-## Sa V1.0 fè
-- Chwazi plizyè imaj atravè Android Photo Picker / document picker.
-- OCR lokal sou aparèy la avèk ML Kit Latin.
-- Chèche mo `INVITER` san sansiblite majiskil/miniskil.
-- Eseye pran non ki sou menm liy lan. Si etikèt la separe, li chèche yon liy ki toupre sou menm wotè.
-- Retire doublon san chanje premye aparisyon an.
-- Montre total ak antre ki bezwen verifikasyon.
-- Kopye rezilta yo pou kole nan Excel oswa Google Sheets.
+## Features
+- Live extraction from visible WhatsApp accessibility text.
+- Automatic list scrolling while live extraction is running.
+- Start, Pause, Resume and Stop controls.
+- Screenshot OCR using Google ML Kit.
+- Duplicate removal and local result storage.
+- Copy, TXT export and CSV export.
 
-## Limit MVP
-- OCR pa ka garanti li byen non ki twò piti, flou, koupe, oswa sou yon liy diferan. Verifye antre yo avan ou itilize lis la.
-- Rekonesans non ki sou yon liy apa ak etikèt la se yon premye heuristik. Li bezwen teste ak screenshot WhatsApp reyèl pou ajiste distans ak pozisyon.
-- Live Scanner / Accessibility Service poko enkli nan V1.0. Se pwochen modil la, apre tès OCR screenshot yo.
-- Aplikasyon an pa efase, pa modifye, ni pa li baz done kontak telefòn ou.
+## Privacy
+- Extracted names are stored locally in the app's private preferences.
+- The app does not upload extracted names.
+- The app does not create, edit, sync or delete contacts.
+- Accessibility access is optional and must be enabled by the user.
+- Live extraction is limited to WhatsApp and WhatsApp Business.
 
-## Ouvri pwojè a
-1. Enstale Android Studio sou yon òdinatè.
-2. Dekonprese pwojè a.
-3. Nan Android Studio, chwazi Open epi ouvri folder `WhatsAppInvokerExtractor`.
-4. Kite Gradle Sync fini.
-5. Konekte telefòn Android la ak USB debugging aktive, oswa itilize yon emulator.
-6. Chwazi Run pou enstale aplikasyon an.
+## Accuracy note
+WhatsApp accessibility layouts vary by version and device. The live scanner looks for the INVITER label and checks adjacent visible text for a possible name. If WhatsApp does not expose the label or adjacent name, use Screenshot OCR and review the results.
 
-## Konfigirasyon
-- Android Gradle Plugin: 8.7.3
-- Kotlin: 2.0.21
-- Compile SDK: 35
-- Min SDK: 26 (Android 8.0+)
-- ML Kit Text Recognition: 16.0.1
-
-Pwojè sa a se sous-kòd. Li poko yon APK konpile.
-
-## Konpile APK san Android Studio (GitHub Actions)
-
-Pwojè a gen yon workflow GitHub Actions ki ka konstwi APK la nan cloud:
-1. Kreye yon repository GitHub vid.
-2. Upload tout fichye ak folder pwojè `WhatsAppInvokerExtractor` nan repository a, nan rasin li.
-3. Louvri tab **Actions**.
-4. Chwazi **Build Android APK**, epi peze **Run workflow** si li pa lanse otomatikman apre upload.
-5. Lè workflow la fini ak siksè, ouvri rezilta workflow la, desann nan **Artifacts**, epi telechaje `WhatsApp-INVITER-Extractor-debug`.
-6. Dekonprese ZIP artifact la. Anndan w ap jwenn `app-debug.apk`.
-7. Voye APK la sou telefòn Android la, ouvri li, epi otorize enstalasyon aplikasyon ki soti nan sous sa a si Android mande sa.
-
-Nòt: GitHub Actions konstwi APK la. Li pa enstale aplikasyon an otomatikman sou telefòn nan. Premye APK sa a se yon build debug pou tès, li pa yon vèsyon Play Store.
+## Build
+GitHub Actions builds an ARM64 debug APK. Open Actions, run "Build WhatsApp Inviter Extractor V2", then download the artifact named WhatsApp-Inviter-Extractor-V2-APK.

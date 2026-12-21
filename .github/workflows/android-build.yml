@@ -1,72 +1,40 @@
-
-name: Build Android APK
+name: Build WhatsApp Inviter Extractor V2
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build APK and Diagnose
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-
+          java-version: '17'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Build debug APK
-        run: gradle assembleDebug
-
-      - name: Diagnose APK
-        shell: bash
+      - name: Build APK
+        run: gradle --no-daemon clean assembleDebug
+      - name: Verify APK
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$APK"
-
-          echo "APK DIAGNOSTIC REPORT" > apk-diagnostic.txt
-          echo "" >> apk-diagnostic.txt
-
-          echo "FILE SIZE:" >> apk-diagnostic.txt
-          ls -lh "$APK" >> apk-diagnostic.txt
-
-          echo "" >> apk-diagnostic.txt
-          echo "SHA256:" >> apk-diagnostic.txt
-          sha256sum "$APK" >> apk-diagnostic.txt
-
-          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-
-          echo "" >> apk-diagnostic.txt
-          echo "ANDROID PACKAGE INFORMATION:" >> apk-diagnostic.txt
-          "$BUILD_TOOLS/aapt" dump badging "$APK" >> apk-diagnostic.txt
-
-          echo "" >> apk-diagnostic.txt
-          echo "SIGNATURE VERIFICATION:" >> apk-diagnostic.txt
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" >> apk-diagnostic.txt
-
-          echo "" >> apk-diagnostic.txt
-          echo "SUPPORTED LIBRARIES:" >> apk-diagnostic.txt
-          unzip -l "$APK" | grep "lib/" >> apk-diagnostic.txt || true
-
+          test -s "$APK"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | head -n 5
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
+          unzip -t "$APK" | tail -n 2
+          sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WhatsApp-Invoker-Extractor-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: WhatsApp-Inviter-Extractor-V2-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - name: Upload diagnostic report
-        uses: actions/upload-artifact@v4
-        with:
-          name: APK-Diagnostics
-          path: apk-diagnostic.txt
+          retention-days: 30
