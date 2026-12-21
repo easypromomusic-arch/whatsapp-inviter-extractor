@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -23,7 +25,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var results: TextView
     private lateinit var count: TextView
+    private lateinit var unreadable: TextView
+    private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(InviterAccessibilityService.PREFS, MODE_PRIVATE) }
+
+    private val refreshLoop = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, 900L)
+        }
+    }
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runOcr(uri)
@@ -43,14 +54,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        handler.removeCallbacks(refreshLoop)
+        handler.post(refreshLoop)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refreshLoop)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     private fun buildScreen() {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 28)
+            setPadding(22, 26, 22, 26)
             setBackgroundColor(0xFFF5F6FA.toInt())
         }
         scroll.addView(root)
@@ -63,47 +85,66 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 8, 0, 18)
         })
-        root.addView(label("Ekstrè non ki gen etikèt INVITER. Rezilta yo rete sou telefòn ou."))
-        root.addView(label("Live Extraction mande pèmisyon Accessibility. Aktive sèvis la sèlman lè ou vle analize lis WhatsApp la."))
+        root.addView(label("Sistèm ibrid: Accessibility + OCR ekran otomatik. Rezilta yo rete sou telefòn ou."))
+        root.addView(label("Etap 1: aktive sèvis la. Etap 2: ale sou lis INVITER WhatsApp la. Etap 3: retounen isit la epi peze Start."))
         status = label("Estati: Pare")
         root.addView(status)
         count = label("Total non inik: 0")
         root.addView(count)
+        unreadable = label("Antre ki pa lizib: 0")
+        root.addView(unreadable)
 
-        addButton(root, "1. Aktive sèvis Live Extraction") {
+        addButton(root, "1. Louvri paramèt Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         addButton(root, "Start Live Extraction") {
             if (!isAccessibilityEnabled()) {
-                toast("Tanpri aktive sèvis la anvan.")
+                toast("Aktive WhatsApp Inviter Extractor nan Accessibility anvan.")
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } else {
-                prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, true)
-                    .putInt(InviterAccessibilityService.KEY_END_ATTEMPTS, 0).apply()
-                toast("Live Extraction aktive. Ale sou lis INVITER la nan WhatsApp.")
+                prefs.edit()
+                    .putBoolean(InviterAccessibilityService.KEY_RUNNING, true)
+                    .putString(InviterAccessibilityService.KEY_STATUS, "Ap tann WhatsApp")
+                    .putLong(InviterAccessibilityService.KEY_SCROLL_DELAY, currentDelay())
+                    .apply()
+                toast("Live Extraction kòmanse. Ale sou lis INVITER la.")
                 refresh()
             }
         }
         addButton(root, "Pause") {
-            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false).apply()
+            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false)
+                .putString(InviterAccessibilityService.KEY_STATUS, "An poz").apply()
             refresh()
         }
         addButton(root, "Resume") {
             if (isAccessibilityEnabled()) {
-                prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, true).apply()
+                prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, true)
+                    .putString(InviterAccessibilityService.KEY_STATUS, "Reprann analiz la").apply()
                 refresh()
-            } else toast("Aktive sèvis Accessibility la dabò.")
+            } else toast("Aktive Accessibility anvan.")
         }
         addButton(root, "Stop") {
-            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false).apply()
+            prefs.edit().putBoolean(InviterAccessibilityService.KEY_RUNNING, false)
+                .putString(InviterAccessibilityService.KEY_STATUS, "Kanpe pa itilizatè").apply()
             refresh()
         }
-        addButton(root, "Ekstrè apati foto / Screenshot") { imagePicker.launch("image/*") }
+        addButton(root, "Vitès defile: \${speedLabel()} (chanje)") {
+            val next = when (currentDelay()) {
+                900L -> 1700L
+                1700L -> 2800L
+                else -> 900L
+            }
+            prefs.edit().putLong(InviterAccessibilityService.KEY_SCROLL_DELAY, next).apply()
+            refresh()
+            toast("Nouvo vitès: \${speedLabel()}")
+        }
+        addButton(root, "Ekstrè yon screenshot oswa foto") { imagePicker.launch("image/*") }
         addButton(root, "Kopye tout non") { copyNames() }
         addButton(root, "Ekspòte TXT") { exportPicker.launch("inviter_names.txt") }
         addButton(root, "Ekspòte CSV") { csvPicker.launch("inviter_names.csv") }
-        addButton(root, "Efase rezilta yo") {
-            prefs.edit().remove(InviterAccessibilityService.KEY_NAMES).apply()
+        addButton(root, "Efase sèlman rezilta yo") {
+            prefs.edit().remove(InviterAccessibilityService.KEY_NAMES)
+                .putInt(InviterAccessibilityService.KEY_UNREADABLE, 0).apply()
             refresh()
         }
 
@@ -115,14 +156,14 @@ class MainActivity : AppCompatActivity() {
             text = "Rezilta yo ap parèt la."
         }
         root.addView(results, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 16 })
-        root.addView(label("WhatsApp ka pa bay tout tèks yo atravè Accessibility. Si sa rive, sèvi ak Screenshot OCR."))
+        root.addView(label("OCR otomatik la sèvi ak screenshot sèvis Accessibility Android la. Si Android oswa WhatsApp bloke kaptire ekran an, sèvis la kontinye eseye li tèks Accessibility la. Ou ka enpòte screenshot manyèlman tou."))
     }
 
     private fun label(value: String) = TextView(this).apply {
         text = value
-        textSize = 15f
+        textSize = 14f
         setTextColor(0xFF344054.toInt())
-        setPadding(4, 9, 4, 9)
+        setPadding(4, 8, 4, 8)
     }
 
     private fun addButton(parent: LinearLayout, text: String, action: () -> Unit) {
@@ -130,7 +171,14 @@ class MainActivity : AppCompatActivity() {
             this.text = text
             isAllCaps = false
             setOnClickListener { action() }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5; bottomMargin = 5 })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4; bottomMargin = 4 })
+    }
+
+    private fun currentDelay() = prefs.getLong(InviterAccessibilityService.KEY_SCROLL_DELAY, 1700L)
+    private fun speedLabel() = when (currentDelay()) {
+        900L -> "Rapid"
+        2800L -> "Dousman"
+        else -> "Nòmal"
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -142,18 +190,19 @@ class MainActivity : AppCompatActivity() {
     private fun refresh() {
         val names = getNames()
         count.text = "Total non inik: " + names.size
-        results.text = if (names.isEmpty()) "Pa gen non ekstrè ankò." else names.joinToString("\n")
-        status.text = if (prefs.getBoolean(InviterAccessibilityService.KEY_RUNNING, false))
-            "Estati: Live Extraction aktif. Louvri lis INVITER la nan WhatsApp."
-        else "Estati: An poz / Pare"
+        unreadable.text = "Antre ki pa lizib: " + prefs.getInt(InviterAccessibilityService.KEY_UNREADABLE, 0)
+        results.text = if (names.isEmpty()) "Pa gen non ekstrè ankò." else names.mapIndexed { i, name -> "\${i + 1}. $name" }.joinToString("\\n")
+        val running = prefs.getBoolean(InviterAccessibilityService.KEY_RUNNING, false)
+        val detail = prefs.getString(InviterAccessibilityService.KEY_STATUS, "Pare").orEmpty()
+        status.text = if (running) "Estati: Ap travay. $detail" else "Estati: $detail"
     }
 
     private fun getNames(): List<String> =
         prefs.getString(InviterAccessibilityService.KEY_NAMES, "").orEmpty()
-            .split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .lines().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 
     private fun copyNames() {
-        val text = getNames().joinToString("\n")
+        val text = getNames().joinToString("\\n")
         if (text.isBlank()) { toast("Pa gen non pou kopye."); return }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("INVITER names", text))
@@ -168,47 +217,56 @@ class MainActivity : AppCompatActivity() {
                 .addOnSuccessListener { visionText ->
                     val lines = visionText.textBlocks.flatMap { block -> block.lines.map { it.text.trim() } }
                     val found = LinkedHashSet<String>()
+                    var unread = 0
                     for (i in lines.indices) {
-                        val line = lines[i]
-                        if (!line.contains("INVITER", true)) continue
-                        val same = line.replace(Regex("(?i)INVITER"), "").trim(' ', '-', ':', '|', '•')
+                        if (!lines[i].contains("INVITER", true)) continue
+                        val inline = clean(lines[i].replace(Regex("(?i)INVITER"), ""))
                         val candidate = when {
-                            same.length >= 2 -> same
-                            i > 0 -> lines[i - 1]
-                            i + 1 < lines.size -> lines[i + 1]
-                            else -> ""
+                            isName(inline) -> inline
+                            isName(lines.getOrNull(i - 1).orEmpty()) -> lines[i - 1]
+                            isName(lines.getOrNull(i + 1).orEmpty()) -> lines[i + 1]
+                            else -> null
                         }
-                        if (candidate.length in 2..90 && candidate.any { it.isLetter() }) found.add(candidate)
+                        if (candidate != null) found.add(clean(candidate)) else unread++
                     }
                     mergeNames(found)
+                    prefs.edit().putInt(InviterAccessibilityService.KEY_UNREADABLE,
+                        prefs.getInt(InviterAccessibilityService.KEY_UNREADABLE, 0) + unread).apply()
                     refresh()
-                    toast("OCR fini. " + found.size + " non detekte.")
+                    toast("OCR fini. \${found.size} non jwenn.")
                 }
-                .addOnFailureListener { toast("OCR pa reyisi: " + it.localizedMessage) }
+                .addOnFailureListener { toast("OCR pa reyisi: \${it.localizedMessage}") }
                 .addOnCompleteListener { recognizer.close() }
         } catch (e: Exception) {
-            toast("Pa kapab li foto a: " + e.localizedMessage)
+            toast("Pa kapab li foto a: \${e.localizedMessage}")
         }
     }
 
     private fun mergeNames(newNames: Collection<String>) {
-        val all = LinkedHashSet<String>()
-        getNames().forEach { all.add(it) }
-        newNames.map { it.replace(Regex("\\s+"), " ").trim() }
-            .filter { it.isNotBlank() }.forEach { all.add(it) }
-        prefs.edit().putString(InviterAccessibilityService.KEY_NAMES, all.joinToString("\n")).apply()
+        val all = LinkedHashMap<String, String>()
+        getNames().forEach { all.putIfAbsent(it.lowercase(), it) }
+        newNames.forEach { name ->
+            val cleanName = clean(name)
+            if (isName(cleanName)) all.putIfAbsent(cleanName.lowercase(), cleanName)
+        }
+        prefs.edit().putString(InviterAccessibilityService.KEY_NAMES, all.values.joinToString("\\n")).apply()
     }
+
+    private fun clean(value: String) = value.replace(Regex("\\\\s+"), " ").trim()
+    private fun isName(value: String) = value.length in 2..90 &&
+        value.any { it.isLetter() } && !value.contains("INVITER", true) &&
+        !value.equals("Invite", true)
 
     private fun writeExport(uri: Uri, csv: Boolean) {
         try {
             val names = getNames()
-            val content = if (csv) "Name\n" + names.joinToString("\n") {
-                "\"" + it.replace("\"", "\"\"") + "\""
-            } else names.joinToString("\n")
+            val content = if (csv) "Name\\n" + names.joinToString("\\n") {
+                "\\"" + it.replace("\\"", "\\"\\"") + "\\""
+            } else names.joinToString("\\n")
             contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
             toast("Ekspòtasyon fini.")
         } catch (e: Exception) {
-            toast("Erè ekspòtasyon: " + e.localizedMessage)
+            toast("Erè ekspòtasyon: \${e.localizedMessage}")
         }
     }
 
