@@ -128,15 +128,14 @@ class MainActivity : AppCompatActivity() {
                 .putString(InviterAccessibilityService.KEY_STATUS, "Kanpe pa itilizatè").apply()
             refresh()
         }
-        addButton(root, "Vitès defile: \${speedLabel()} (chanje)") {
+        addButton(root, "Chanje vitès defile (Rapid / Nòmal / Dousman)") {
             val next = when (currentDelay()) {
                 900L -> 1700L
                 1700L -> 2800L
                 else -> 900L
             }
             prefs.edit().putLong(InviterAccessibilityService.KEY_SCROLL_DELAY, next).apply()
-            refresh()
-            toast("Nouvo vitès: \${speedLabel()}")
+            toast("Vitès aktyèl: " + speedLabel())
         }
         addButton(root, "Ekstrè yon screenshot oswa foto") { imagePicker.launch("image/*") }
         addButton(root, "Kopye tout non") { copyNames() }
@@ -191,10 +190,11 @@ class MainActivity : AppCompatActivity() {
         val names = getNames()
         count.text = "Total non inik: " + names.size
         unreadable.text = "Antre ki pa lizib: " + prefs.getInt(InviterAccessibilityService.KEY_UNREADABLE, 0)
-        results.text = if (names.isEmpty()) "Pa gen non ekstrè ankò." else names.mapIndexed { i, name -> "\${i + 1}. $name" }.joinToString("\\n")
+        results.text = if (names.isEmpty()) "Pa gen non ekstrè ankò." else
+            names.mapIndexed { i, name -> (i + 1).toString() + ". " + name }.joinToString("\n")
         val running = prefs.getBoolean(InviterAccessibilityService.KEY_RUNNING, false)
         val detail = prefs.getString(InviterAccessibilityService.KEY_STATUS, "Pare").orEmpty()
-        status.text = if (running) "Estati: Ap travay. $detail" else "Estati: $detail"
+        status.text = if (running) "Estati: Ap travay. " + detail else "Estati: " + detail
     }
 
     private fun getNames(): List<String> =
@@ -202,7 +202,7 @@ class MainActivity : AppCompatActivity() {
             .lines().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 
     private fun copyNames() {
-        val text = getNames().joinToString("\\n")
+        val text = getNames().joinToString("\n")
         if (text.isBlank()) { toast("Pa gen non pou kopye."); return }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("INVITER names", text))
@@ -233,12 +233,12 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putInt(InviterAccessibilityService.KEY_UNREADABLE,
                         prefs.getInt(InviterAccessibilityService.KEY_UNREADABLE, 0) + unread).apply()
                     refresh()
-                    toast("OCR fini. \${found.size} non jwenn.")
+                    toast("OCR fini. " + found.size + " non jwenn.")
                 }
-                .addOnFailureListener { toast("OCR pa reyisi: \${it.localizedMessage}") }
+                .addOnFailureListener { toast("OCR pa reyisi: " + it.localizedMessage) }
                 .addOnCompleteListener { recognizer.close() }
         } catch (e: Exception) {
-            toast("Pa kapab li foto a: \${e.localizedMessage}")
+            toast("Pa kapab li foto a: " + e.localizedMessage)
         }
     }
 
@@ -249,10 +249,10 @@ class MainActivity : AppCompatActivity() {
             val cleanName = clean(name)
             if (isName(cleanName)) all.putIfAbsent(cleanName.lowercase(), cleanName)
         }
-        prefs.edit().putString(InviterAccessibilityService.KEY_NAMES, all.values.joinToString("\\n")).apply()
+        prefs.edit().putString(InviterAccessibilityService.KEY_NAMES, all.values.joinToString("\n")).apply()
     }
 
-    private fun clean(value: String) = value.replace(Regex("\\\\s+"), " ").trim()
+    private fun clean(value: String) = value.replace(Regex("\\s+"), " ").trim()
     private fun isName(value: String) = value.length in 2..90 &&
         value.any { it.isLetter() } && !value.contains("INVITER", true) &&
         !value.equals("Invite", true)
@@ -260,13 +260,13 @@ class MainActivity : AppCompatActivity() {
     private fun writeExport(uri: Uri, csv: Boolean) {
         try {
             val names = getNames()
-            val content = if (csv) "Name\\n" + names.joinToString("\\n") {
-                "\\"" + it.replace("\\"", "\\"\\"") + "\\""
-            } else names.joinToString("\\n")
+            val content = if (csv) "Name\n" + names.joinToString("\n") {
+                "\"" + it.replace("\"", "\"\"") + "\""
+            } else names.joinToString("\n")
             contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
             toast("Ekspòtasyon fini.")
         } catch (e: Exception) {
-            toast("Erè ekspòtasyon: \${e.localizedMessage}")
+            toast("Erè ekspòtasyon: " + e.localizedMessage)
         }
     }
 
