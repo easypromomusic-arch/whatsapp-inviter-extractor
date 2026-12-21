@@ -3,7 +3,7 @@
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:label="WhatsApp Inviter Extractor V2"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.InviterExtractor"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
