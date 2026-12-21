@@ -72,7 +72,12 @@ class InviterAccessibilityService : AccessibilityService() {
                 return
             }
             val root = rootInActiveWindow
-            val pkg = root?.packageName?.toString()
+            if (root == null) {
+                prefs().edit().putString(KEY_STATUS, "Ap tann ekran WhatsApp la").apply()
+                handler.postDelayed(this, 900L)
+                return
+            }
+            val pkg = root.packageName?.toString()
             if (pkg != WHATSAPP && pkg != WHATSAPP_BUSINESS) {
                 prefs().edit().putString(KEY_STATUS, "Ret tann lis WhatsApp la").apply()
                 handler.postDelayed(this, 900L)
