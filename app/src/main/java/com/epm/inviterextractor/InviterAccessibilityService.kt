@@ -27,6 +27,7 @@ class InviterAccessibilityService : AccessibilityService() {
     private var samePageCount = 0
     private var noScrollCount = 0
     private var lastScrollAt = 0L
+    private val unreadableSeen = HashSet<String>()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,7 +45,7 @@ class InviterAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         executor.shutdown()
-        if (::recognizer.isInitialized) recognizer.close()
+        recognizer.close()
         super.onDestroy()
     }
 
@@ -99,7 +100,7 @@ class InviterAccessibilityService : AccessibilityService() {
                 isName(texts.getOrNull(i + 1).orEmpty()) -> texts[i + 1]
                 else -> null
             }
-            if (candidate != null) found.add(cleanName(candidate)) else addUnreadable()
+            if (candidate != null) found.add(cleanName(candidate)) else addUnreadable(texts.getOrNull(i - 1).orEmpty() + "|INVITER|" + texts.getOrNull(i + 1).orEmpty())
         }
         saveNames(found, "ACCESSIBILITY")
         updateFingerprint(texts.joinToString("|"))
@@ -124,8 +125,8 @@ class InviterAccessibilityService : AccessibilityService() {
                 override fun onSuccess(screenshot: ScreenshotResult) {
                     val buffer: HardwareBuffer = screenshot.hardwareBuffer
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
-                    buffer.close()
                     if (bitmap == null) {
+                        buffer.close()
                         screenshotBusy = false
                         return
                     }
@@ -144,15 +145,17 @@ class InviterAccessibilityService : AccessibilityService() {
                                     isName(lines.getOrNull(i + 1).orEmpty()) -> lines[i + 1]
                                     else -> null
                                 }
-                                if (candidate != null) found.add(cleanName(candidate)) else addUnreadable()
+                                if (candidate != null) found.add(cleanName(candidate)) else addUnreadable(lines.getOrNull(i - 1).orEmpty() + "|INVITER|" + lines.getOrNull(i + 1).orEmpty())
                             }
                             saveNames(found, "OCR")
                             updateFingerprint(lines.joinToString("|"))
                             bitmap.recycle()
+                            buffer.close()
                             screenshotBusy = false
                         }
                         .addOnFailureListener(executor) {
                             bitmap.recycle()
+                            buffer.close()
                             screenshotBusy = false
                             prefs().edit().putString(KEY_STATUS, "OCR pa rive li ekran an").apply()
                         }
@@ -238,7 +241,9 @@ class InviterAccessibilityService : AccessibilityService() {
             .apply()
     }
 
-    private fun addUnreadable() {
+    private fun addUnreadable(signature: String) {
+        val key = signature.trim().lowercase()
+        if (key.isBlank() || !unreadableSeen.add(key)) return
         prefs().edit().putInt(KEY_UNREADABLE, prefs().getInt(KEY_UNREADABLE, 0) + 1).apply()
     }
 
